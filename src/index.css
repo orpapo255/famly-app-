@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: #FBF6EE;
+  color: #2C2A28;
+  font-family: 'Rubik', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  line-height: 1.5;
+}
+
+h1, h2, h3, h4 {
+  line-height: 1.2;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(44, 42, 40, 0.15);
+  border-radius: 8px;
+}
+
+button {
+  font-family: inherit;
+}
+
+@layer components {
+  .form-input {
+    @apply w-full h-12 rounded-xl border border-black/10 bg-cream/50 px-4 text-ink outline-none focus:border-coral focus:ring-2 focus:ring-coral/20 transition;
+  }
+  .btn-coral {
+    @apply h-11 px-5 rounded-xl bg-coral text-white font-semibold shadow-soft hover:bg-coral-dark transition;
+  }
+  .btn-sky {
+    @apply h-11 px-5 rounded-xl bg-sky text-white font-semibold shadow-soft hover:bg-sky-dark transition;
+  }
+}
