@@ -231,11 +231,12 @@ function JoinFamily({ onBack }: { onBack: () => void }) {
     setError(null);
     const { data, error: rpcErr } = await supabase.rpc('preview_invite', { invite_code: code.trim() });
     setBusy(false);
-    if (rpcErr || !data || data.length === 0) {
-      setError('הקוד לא נמצא, פג תוקף או כבר נוצל.');
-      setPreview(null);
-      return;
-    }
+  if (rpcErr || !data) {
+  console.error('JOIN ERROR:', rpcErr);
+  console.error('JOIN DATA:', data);
+  setError(rpcErr?.message ?? 'לא הצלחנו לצרף אתכם, נסו שוב.');
+  return;
+}
     setPreview(data[0]);
   }
 

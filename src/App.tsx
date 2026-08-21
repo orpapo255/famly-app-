@@ -25,7 +25,9 @@ function Gate() {
 
   if (!user) return <AuthScreen />;
   if (families.length === 0) return <Onboarding />;
-  return <AppShell />;
+return (
+    <AppShell />
+  );
 }
 
 function App() {

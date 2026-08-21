@@ -9,6 +9,7 @@ export function AuthScreen() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [emailSent, setEmailSent] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -18,10 +19,19 @@ export function AuthScreen() {
       return;
     }
     setBusy(true);
-    const fn = mode === 'signup' ? signUp : signIn;
-    const { error } = await fn(email.trim(), password);
-    setBusy(false);
-    if (error) setError(error);
+   const fn = mode === 'signup' ? signUp : signIn;
+const { error } = await fn(email.trim(), password);
+
+setBusy(false);
+
+if (error) {
+  setError(error);
+  return;
+}
+
+if (mode === 'signup') {
+  setEmailSent(true);
+}
   }
 
   return (
@@ -59,7 +69,35 @@ export function AuthScreen() {
                 כניסה
               </button>
             </div>
+{emailSent && (
+  <div className="mb-5 rounded-2xl bg-sky-light p-5 text-center">
+    <div className="text-4xl mb-3">📧</div>
 
+    <h2 className="text-xl font-bold text-ink">
+      בדוק את האימייל שלך
+    </h2>
+
+    <p className="mt-2 text-sm text-ink-soft">
+      שלחנו לך קישור לאימות החשבון.
+    </p>
+
+    <p className="mt-2 text-sm text-ink-faint" dir="ltr">
+      {email}
+    </p>
+
+    <button
+      type="button"
+      onClick={() => {
+        setEmailSent(false);
+        setMode('signin');
+        setError(null);
+      }}
+      className="mt-4 text-sm font-semibold text-coral"
+    >
+      אימתי את האימייל — עבור להתחברות
+    </button>
+  </div>
+)}
             <form onSubmit={submit} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-ink-soft mb-1.5">אימייל</label>

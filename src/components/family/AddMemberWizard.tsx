@@ -1,9 +1,17 @@
 import { useState } from 'react';
-import { ArrowLeft, Check, Copy, Loader2, Share2, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Loader2,
+  Share2,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useFamily } from '@/context/FamilyContext';
 import { useToast } from '@/components/ui/Toast';
-import { COLOR_OPTIONS, colorOf, ROLE_LABELS, RELATIONSHIP_OPTIONS, ROLE_EMOJI } from '@/lib/colors';
+import { ROLE_LABELS, ROLE_EMOJI } from '@/lib/colors';
 import type { Role } from '@/lib/types';
 
 interface AddMemberWizardProps {
@@ -11,38 +19,75 @@ interface AddMemberWizardProps {
   onClose: () => void;
 }
 
-type Step = 'role' | 'name' | 'relationship' | 'age' | 'color' | 'permissions' | 'invite';
+type Step = 'role' | 'permissions' | 'invite';
 
-const ROLE_PRESETS: { id: Role; emoji: string; label: string; desc: string; guardian: boolean }[] = [
-  { id: 'parent', emoji: '👨‍👩‍👧', label: 'הורה / אפוטרופוס', desc: 'שליטה מלאה במשפחה', guardian: true },
-  { id: 'teen', emoji: '🧑', label: 'בן נוער', desc: 'משימות + בקשות אישור', guardian: false },
-  { id: 'child', emoji: '👦', label: 'ילד', desc: 'משימות בסיסיות + בקשות', guardian: false },
-  { id: 'grandparent', emoji: '👵', label: 'סבא / סבתא', desc: 'צפייה + עידוד', guardian: false },
-  { id: 'custom', emoji: '👤', label: 'בן משפחה אחר', desc: 'התאמה אישית', guardian: false },
+const ROLE_PRESETS: {
+  id: Role;
+  emoji: string;
+  label: string;
+  desc: string;
+}[] = [
+  {
+    id: 'parent',
+    emoji: '👨‍👩‍👧',
+    label: 'הורה / אפוטרופוס',
+    desc: 'שליטה מלאה במשפחה',
+  },
+  {
+    id: 'teen',
+    emoji: '🧑',
+    label: 'בן נוער',
+    desc: 'משימות + בקשות אישור',
+  },
+  {
+    id: 'child',
+    emoji: '👦',
+    label: 'ילד',
+    desc: 'משימות בסיסיות + בקשות',
+  },
+  {
+    id: 'grandparent',
+    emoji: '👵',
+    label: 'סבא / סבתא',
+    desc: 'צפייה + עידוד',
+  },
+  {
+    id: 'custom',
+    emoji: '👤',
+    label: 'בן משפחה אחר',
+    desc: 'התאמה אישית',
+  },
 ];
 
-export function AddMemberWizard({ open, onClose }: AddMemberWizardProps) {
-  const { familyId, family, reloadMembers } = useFamily();
+export function AddMemberWizard({
+  open,
+  onClose,
+}: AddMemberWizardProps) {
+  const { familyId, family } = useFamily();
   const { show } = useToast();
+
   const [step, setStep] = useState<Step>('role');
   const [role, setRole] = useState<Role>('child');
-  const [name, setName] = useState('');
-  const [relationship, setRelationship] = useState('');
-  const [age, setAge] = useState('');
-  const [color, setColor] = useState('mint');
+
+  // ההרשאה שתישמר בתוך invitations.permissions
+  const [requiresApproval, setRequiresApproval] = useState(true);
+
   const [inviteCode, setInviteCode] = useState('');
+  const [inviteLink, setInviteLink] = useState('');
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  if (!open) return null;
 
   function reset() {
     setStep('role');
     setRole('child');
-    setName('');
-    setRelationship('');
-    setAge('');
-    setColor('mint');
+    setRequiresApproval(true);
     setInviteCode('');
+    setInviteLink('');
     setError(null);
+    setBusy(false);
   }
 
   function close() {
@@ -50,84 +95,173 @@ export function AddMemberWizard({ open, onClose }: AddMemberWizardProps) {
     onClose();
   }
 
-  const steps: Step[] = ['role', 'name', 'relationship', 'age', 'color', 'permissions', 'invite'];
-  const stepIdx = steps.indexOf(step);
-
   async function generateInvite() {
-    if (!familyId) return;
-    setBusy(true);
-    setError(null);
-    const code = 'FAM-' + Math.random().toString(36).slice(2, 6).toUpperCase();
-    const { data: inv, error: invErr } = await supabase
-      .from('invitations')
-.insert({ family_id: familyId, invite_code: code, role })      .select()
-      .single();
-    setBusy(false);
-    if (invErr || !inv) {
-      setError('לא הצלחנו ליצור הזמנה, נסו שוב.');
+    if (!familyId) {
+      setError('לא נמצאה משפחה.');
       return;
     }
-    setInviteCode(code);
-    setStep('invite');
-    await reloadMembers();
-    show('ההזמנה נוצרה');
+
+    setBusy(true);
+    setError(null);
+
+    try {
+      const code =
+        'FAM-' +
+        Math.random()
+          .toString(36)
+          .slice(2, 8)
+          .toUpperCase();
+
+      const expiresAt = new Date(
+        Date.now() + 15 * 60 * 1000
+      ).toISOString();
+
+      const { data: inv, error: invErr } = await supabase
+        .from('invitations')
+        .insert({
+          family_id: familyId,
+          invite_code: code,
+          role,
+          expires_at: expiresAt,
+        })
+        .select()
+        .single();
+
+      if (invErr || !inv) {
+        console.error('Invitation error:', invErr);
+
+        setError(
+          'לא הצלחנו ליצור הזמנה. בדוק את השגיאה ב-Console.'
+        );
+
+        return;
+      }
+
+      const link =
+        `${window.location.origin}/join/${code}`;
+
+      setInviteCode(code);
+      setInviteLink(link);
+      setStep('invite');
+
+      show('ההזמנה נוצרה בהצלחה 🎉');
+    } catch (err) {
+      console.error('Generate invite error:', err);
+      setError('אירעה שגיאה ביצירת ההזמנה.');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  async function copyCode() {
-    await navigator.clipboard.writeText(inviteCode);
-    show('הקוד הועתק');
+  async function copyLink() {
+    if (!inviteLink) return;
+
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      show('הקישור הועתק 📋');
+    } catch {
+      setError('לא הצלחנו להעתיק את הקישור.');
+    }
   }
 
   async function shareInvite() {
-    const text = `הוזמנת למשפחת ${family?.name ?? ''} ב-Famly! קוד הזמנה: ${inviteCode}`;
+    if (!inviteLink) return;
+
+    const text =
+      `הוזמנת להצטרף למשפחת ${family?.name ?? ''} ב-Famly! 👨‍👩‍👧‍👦\n\n` +
+      `לחץ על הקישור כדי להצטרף:\n${inviteLink}`;
+
     if (navigator.share) {
       try {
-        await navigator.share({ title: 'הזמנה ל-Famly', text });
-      } catch { /* user cancelled */ }
-    } else {
-      await navigator.clipboard.writeText(text);
-      show('ההזמנה הועתקה לשיתוף');
+        await navigator.share({
+          title: 'הזמנה ל-Famly',
+          text,
+          url: inviteLink,
+        });
+
+        return;
+      } catch {
+        // המשתמש ביטל את השיתוף
+      }
     }
+
+    const whatsappUrl =
+      `https://wa.me/?text=${encodeURIComponent(text)}`;
+
+    window.open(
+      whatsappUrl,
+      '_blank',
+      'noopener,noreferrer'
+    );
   }
 
   function next() {
     setError(null);
-    if (step === 'role') setStep('name');
-    else if (step === 'name') {
-      if (!name.trim()) { setError('נא להזין שם'); return; }
-      setStep('relationship');
-    } else if (step === 'relationship') setStep('age');
-    else if (step === 'age') {
-      if ((role === 'child' || role === 'teen') && !age) { /* encourage but don't block */ }
-      setStep('color');
-    } else if (step === 'color') setStep('permissions');
-    else if (step === 'permissions') generateInvite();
+
+    if (step === 'role') {
+      setStep('permissions');
+      return;
+    }
+
+    if (step === 'permissions') {
+      generateInvite();
+    }
   }
 
   function back() {
     setError(null);
-    if (stepIdx > 0) setStep(steps[stepIdx - 1]);
+
+    if (step === 'permissions') {
+      setStep('role');
+    }
   }
 
-  const canNext = step !== 'name' || name.trim().length > 0;
+  const stepIndex =
+    step === 'role'
+      ? 0
+      : step === 'permissions'
+        ? 1
+        : 2;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-      <div className="absolute inset-0 bg-ink/40 animate-fade-in" onClick={close} aria-hidden />
+      {/* רק לחיצה על הרקע סוגרת */}
+      <div
+        className="absolute inset-0 bg-ink/40 animate-fade-in"
+        onClick={close}
+        aria-hidden
+      />
+
       <div className="relative w-full max-w-lg bg-surface shadow-card rounded-t-3xl sm:rounded-3xl max-h-[92vh] overflow-y-auto animate-sheet-up sm:animate-pop-in">
-        {/* Header with progress */}
+
+        {/* HEADER */}
         <div className="sticky top-0 z-10 bg-surface/95 backdrop-blur px-5 pt-5 pb-3 border-b border-black/5">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-lg font-bold text-ink">הוספת בן משפחה</h2>
-            <button onClick={close} className="text-sm text-ink-faint hover:text-ink transition">סגירה</button>
-          </div>
+            <button
+  type="button"
+  onClick={close}
+  aria-label="סגירה"
+  className="w-10 h-10 rounded-full flex items-center justify-center text-ink-faint hover:text-ink hover:bg-black/5 active:scale-95 transition"
+>
+  <X size={20} />
+</button>
+
+  <h2 className="text-lg font-bold text-ink">
+    הוספת בן משפחה
+  </h2>
+
+  <div className="w-10" />
+</div>
+
           {step !== 'invite' && (
             <div className="flex gap-1">
-              {steps.slice(0, -1).map((s, i) => (
+              {[0, 1].map((index) => (
                 <div
-                  key={s}
+                  key={index}
                   className={`h-1.5 flex-1 rounded-full transition-all ${
-                    i <= stepIdx ? 'bg-coral' : 'bg-black/8'
+                    index <= stepIndex
+                      ? 'bg-coral'
+                      : 'bg-black/8'
                   }`}
                 />
               ))}
@@ -136,174 +270,231 @@ export function AddMemberWizard({ open, onClose }: AddMemberWizardProps) {
         </div>
 
         <div className="px-5 pb-6 pt-4">
-          {/* STEP: role */}
+
+          {/* STEP 1 — ROLE */}
           {step === 'role' && (
-            <StepWrap title="את מי אתם רוצים להוסיף?" subtitle="בחרו את התפקיד שלו/שלה במשפחה">
+            <StepWrap
+              title="איזה תפקיד יש לבן המשפחה?"
+              subtitle="התפקיד יקבע את ההרשאות הבסיסיות"
+            >
               <div className="space-y-2.5">
                 {ROLE_PRESETS.map((r) => (
                   <button
                     key={r.id}
-                    onClick={() => { setRole(r.id); setColor(r.id === 'parent' ? 'blue' : r.id === 'teen' ? 'grape' : 'mint'); }}
+                    type="button"
+                    onClick={() => setRole(r.id)}
                     className={`w-full text-right flex items-center gap-3 rounded-2xl p-4 transition border-2 ${
-                      role === r.id ? 'border-coral bg-coral-light/40' : 'border-transparent bg-cream hover:bg-black/5'
+                      role === r.id
+                        ? 'border-coral bg-coral-light/40'
+                        : 'border-transparent bg-cream hover:bg-black/5'
                     }`}
                   >
-                    <span className="text-2xl">{r.emoji}</span>
+                    <span className="text-2xl">
+                      {r.emoji}
+                    </span>
+
                     <div className="flex-1">
-                      <div className="font-semibold text-ink">{r.label}</div>
-                      <div className="text-xs text-ink-soft">{r.desc}</div>
+                      <div className="font-semibold text-ink">
+                        {r.label}
+                      </div>
+
+                      <div className="text-xs text-ink-soft">
+                        {r.desc}
+                      </div>
                     </div>
-                    {role === r.id && <Check size={18} className="text-coral" />}
+
+                    {role === r.id && (
+                      <Check
+                        size={18}
+                        className="text-coral"
+                      />
+                    )}
                   </button>
                 ))}
               </div>
             </StepWrap>
           )}
 
-          {/* STEP: name */}
-          {step === 'name' && (
-            <StepWrap title="מה השם שלו/שלה?" subtitle="כך יופיע במשפחה">
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="לדוגמה: יובל"
-                autoFocus
-                className="form-input text-center text-lg"
-                onKeyDown={(e) => e.key === 'Enter' && canNext && next()}
-              />
-            </StepWrap>
-          )}
-
-          {/* STEP: relationship */}
-          {step === 'relationship' && (
-            <StepWrap title="מה הקשר אליך?" subtitle="עוזר לארגן את המשפחה">
-              <div className="flex flex-wrap gap-2">
-                {RELATIONSHIP_OPTIONS.map((r) => (
-                  <button
-                    key={r}
-                    onClick={() => setRelationship(r)}
-                    className={`px-4 h-10 rounded-full text-sm font-medium transition ${
-                      relationship === r ? 'bg-coral text-white' : 'bg-cream text-ink-soft hover:bg-black/5'
-                    }`}
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
-            </StepWrap>
-          )}
-
-          {/* STEP: age */}
-          {step === 'age' && (
-            <StepWrap
-              title="מה הגיל?"
-              subtitle={role === 'child' || role === 'teen' ? 'מומלץ למלא לילדים ובני נוער' : 'לא חובה למבוגרים'}
-            >
-              <input
-                type="number"
-                min={0}
-                max={120}
-                value={age}
-                onChange={(e) => setAge(e.target.value)}
-                placeholder="גיל"
-                autoFocus
-                className="form-input text-center text-lg w-32 mx-auto"
-              />
-            </StepWrap>
-          )}
-
-          {/* STEP: color */}
-          {step === 'color' && (
-            <StepWrap title="צבע זיהוי" subtitle="בחרו צבע שיזהה אותו/ה בכל האפליקציה">
-              <div className="flex flex-wrap justify-center gap-3">
-                {COLOR_OPTIONS.map((c) => (
-                  <button
-                    key={c}
-                    onClick={() => setColor(c)}
-                    aria-label={c}
-                    className="h-11 w-11 rounded-full grid place-items-center transition active:scale-90"
-                    style={{ background: colorOf(c).hex, boxShadow: color === c ? `0 0 0 3px #FFF, 0 0 0 5px ${colorOf(c).hex}` : undefined }}
-                  >
-                    {color === c && <Check size={18} className="text-white" />}
-                  </button>
-                ))}
-              </div>
-              <div className="mt-4 flex items-center justify-center gap-2.5">
-                <span className="text-sm text-ink-soft">תצוגה מקדימה:</span>
-                <span
-                  className="grid h-9 w-9 place-items-center rounded-full text-xs font-bold text-white"
-                  style={{ background: colorOf(color).hex }}
-                >
-                  {(name || '?').charAt(0)}
-                </span>
-                <span className="font-medium text-ink">{name || 'שם'}</span>
-              </div>
-            </StepWrap>
-          )}
-
-          {/* STEP: permissions */}
+          {/* STEP 2 — PERMISSIONS */}
           {step === 'permissions' && (
-            <StepWrap title="מה הוא/היא יוכלו לעשות?" subtitle="ניתן לשנות גם בעתיד">
-              <div className="rounded-2xl p-4" style={{ background: colorOf(role === 'parent' ? 'grape' : role === 'teen' ? 'sky' : 'mint').soft }}>
-                <div className="flex items-center gap-3 mb-2">
-                  <span className="text-2xl">{ROLE_EMOJI[role]}</span>
+            <StepWrap
+              title="הרשאות"
+              subtitle="בחרו אילו פעולות ידרשו אישור"
+            >
+              <div className="rounded-2xl p-4 mb-4 bg-cream">
+                <div className="flex items-center gap-3">
+                  <span className="text-3xl">
+                    {ROLE_EMOJI[role]}
+                  </span>
+
                   <div>
-                    <div className="font-bold text-ink">{ROLE_LABELS[role]}</div>
-                    <div className="text-xs text-ink-soft">
-                      {role === 'parent' || role === 'guardian' ? 'שליטה מלאה — ניהול, הזמנות, אישורים' : ''}
-                      {role === 'teen' ? 'משימות אישיות + בקשות אישור' : ''}
-                      {role === 'child' ? 'משימות בסיסיות + בקשות' : ''}
-                      {role === 'grandparent' ? 'צפייה במשפחה + עידוד' : ''}
-                      {role === 'custom' ? 'הרשאות בסיסיות' : ''}
+                    <div className="font-bold text-ink">
+                      {ROLE_LABELS[role]}
+                    </div>
+
+                    <div className="text-xs text-ink-soft mt-1">
+                      התפקיד שנבחר להזמנה
                     </div>
                   </div>
                 </div>
               </div>
+
+              {role !== 'parent' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setRequiresApproval(
+                      !requiresApproval
+                    )
+                  }
+                  className={`w-full flex items-center gap-3 rounded-2xl p-4 border-2 transition text-right ${
+                    requiresApproval
+                      ? 'border-coral bg-coral-light/40'
+                      : 'border-transparent bg-cream'
+                  }`}
+                >
+                  <div
+                    className={`h-6 w-6 rounded-md flex items-center justify-center border-2 ${
+                      requiresApproval
+                        ? 'bg-coral border-coral'
+                        : 'border-black/20 bg-white'
+                    }`}
+                  >
+                    {requiresApproval && (
+                      <Check
+                        size={16}
+                        className="text-white"
+                      />
+                    )}
+                  </div>
+
+                  <div className="flex-1">
+                    <div className="font-semibold text-ink">
+                      דורש אישור
+                    </div>
+
+                    <div className="text-xs text-ink-soft mt-1">
+                      פעולות שמצריכות אישור יצטרכו אישור
+                      של הורה/אפוטרופוס.
+                    </div>
+                  </div>
+                </button>
+              )}
+
+              {role === 'parent' && (
+                <div className="rounded-2xl bg-cream p-4 text-center">
+                  <div className="text-2xl mb-2">
+                    🔐
+                  </div>
+
+                  <div className="font-semibold text-ink">
+                    הרשאות מלאות
+                  </div>
+
+                  <div className="text-sm text-ink-soft mt-1">
+                    הורה / אפוטרופוס מקבל שליטה מלאה
+                    במשפחה.
+                  </div>
+                </div>
+              )}
             </StepWrap>
           )}
 
-          {/* STEP: invite result */}
+          {/* STEP 3 — INVITE */}
           {step === 'invite' && (
             <div className="text-center space-y-5 animate-pop-in">
-              <div className="text-5xl">🎉</div>
+
+              <div className="text-5xl">
+                🎉
+              </div>
+
               <div>
-                <h3 className="text-xl font-bold text-ink">כמעט שם!</h3>
-                <p className="text-sm text-ink-soft mt-1">שלחו ל{name} הזמנה להצטרף למשפחת {family?.name}</p>
+                <h3 className="text-xl font-bold text-ink">
+                  ההזמנה מוכנה!
+                </h3>
+
+                <p className="text-sm text-ink-soft mt-1">
+                  שלחו את הקישור לבן המשפחה.
+                </p>
               </div>
+
               <div className="rounded-2xl bg-cream p-5">
-                <p className="text-xs text-ink-faint mb-2">קוד ההזמנה</p>
-                <div className="flex items-center gap-2 justify-center">
-                  <code className="text-2xl font-bold tracking-widest text-ink">{inviteCode}</code>
-                  <button onClick={copyCode} className="grid h-11 w-11 place-items-center rounded-xl bg-coral text-white hover:bg-coral-dark transition active:scale-95">
-                    <Copy size={18} />
-                  </button>
+                <p className="text-xs text-ink-faint mb-2">
+                  קישור הזמנה
+                </p>
+
+                <div className="bg-white rounded-xl p-3 break-all text-sm font-medium text-ink">
+                  {inviteLink}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={copyLink}
+                  className="mt-3 w-full h-11 rounded-xl bg-coral text-white font-semibold hover:bg-coral-dark transition flex items-center justify-center gap-2"
+                >
+                  <Copy size={18} />
+                  העתק קישור
+                </button>
               </div>
-              <button onClick={shareInvite} className="w-full h-12 rounded-xl bg-sky text-white font-semibold shadow-soft hover:bg-sky-dark transition flex items-center justify-center gap-2">
-                <Share2 size={18} /> שתפו הזמנה
+
+              <button
+                type="button"
+                onClick={shareInvite}
+                className="w-full h-12 rounded-xl bg-sky text-white font-semibold shadow-soft hover:bg-sky-dark transition flex items-center justify-center gap-2"
+              >
+                <Share2 size={18} />
+                שלח / שתף בוואטסאפ
               </button>
-              <button onClick={close} className="w-full h-11 rounded-xl bg-cream text-ink font-medium hover:bg-black/5 transition">
+
+              <div className="rounded-xl bg-cream px-4 py-3 text-xs text-ink-soft">
+                ⏱️ הקישור תקף ל־15 דקות.
+              </div>
+
+              <button
+                type="button"
+                onClick={close}
+                className="w-full h-11 rounded-xl bg-cream text-ink font-medium hover:bg-black/5 transition"
+              >
                 סיום
               </button>
             </div>
           )}
 
-          {/* Navigation */}
+          {/* NAVIGATION */}
           {step !== 'invite' && (
             <div className="flex gap-2 mt-6">
-              {stepIdx > 0 && (
-                <button onClick={back} className="grid h-12 w-12 place-items-center rounded-xl bg-cream text-ink-soft hover:bg-black/5 transition">
-                  <ArrowLeft size={18} className="rotate-180" />
+
+              {stepIndex > 0 && (
+                <button
+                  type="button"
+                  onClick={back}
+                  className="grid h-12 w-12 place-items-center rounded-xl bg-cream text-ink-soft hover:bg-black/5 transition"
+                >
+                  <ArrowLeft
+                    size={18}
+                    className="rotate-180"
+                  />
                 </button>
               )}
+
               <button
+                type="button"
                 onClick={next}
-                disabled={busy || !canNext}
+                disabled={busy}
                 className="flex-1 h-12 rounded-xl bg-coral text-white font-semibold shadow-float hover:bg-coral-dark active:scale-[0.99] transition flex items-center justify-center gap-2 disabled:opacity-50"
               >
-                {busy && <Loader2 size={18} className="animate-spin" />}
+                {busy && (
+                  <Loader2
+                    size={18}
+                    className="animate-spin"
+                  />
+                )}
+
                 {step === 'permissions' ? (
-                  <><Sparkles size={16} /> צור הזמנה</>
+                  <>
+                    <Sparkles size={16} />
+                    צור קישור הזמנה
+                  </>
                 ) : (
                   'המשך'
                 )}
@@ -311,19 +502,40 @@ export function AddMemberWizard({ open, onClose }: AddMemberWizardProps) {
             </div>
           )}
 
-          {error && <div className="mt-4 rounded-xl bg-danger-light text-danger-dark text-sm px-4 py-3 text-center">{error}</div>}
+          {error && (
+            <div className="mt-4 rounded-xl bg-danger-light text-danger-dark text-sm px-4 py-3 text-center">
+              {error}
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-function StepWrap({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
+function StepWrap({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+}) {
   return (
     <div className="animate-slide-up">
-      <h3 className="text-lg font-bold text-ink text-center">{title}</h3>
-      {subtitle && <p className="text-sm text-ink-soft text-center mt-1 mb-5">{subtitle}</p>}
+      <h3 className="text-lg font-bold text-ink text-center">
+        {title}
+      </h3>
+
+      {subtitle && (
+        <p className="text-sm text-ink-soft text-center mt-1 mb-5">
+          {subtitle}
+        </p>
+      )}
+
       {!subtitle && <div className="mb-5" />}
+
       {children}
     </div>
   );

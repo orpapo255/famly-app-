@@ -1,0 +1,124 @@
+import { useState } from 'react';
+import { supabase } from '@/lib/supabase';
+import { useFamily } from '@/context/FamilyContext';
+
+export function FamilyWake() {
+  const { familyId, members } = useFamily();
+
+  const [targetUser, setTargetUser] = useState('');
+  const [wakeTime, setWakeTime] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function createWakeAlarm() {
+    if (!familyId || !targetUser || !wakeTime) {
+      setMessage('בחר בן משפחה ושעה');
+      return;
+    }
+
+    setBusy(true);
+    setMessage('');
+
+    const user = await supabase.auth.getUser();
+
+    const { error } = await supabase
+      .from('wake_alarms')
+      .insert({
+        family_id: familyId,
+        created_by: user.data.user?.id,
+        target_user: targetUser,
+        wake_time: new Date(wakeTime).toISOString(),
+        title: 'זמן לקום ⏰',
+        reason: reason || null,
+        requires_confirmation: true,
+      });
+
+    setBusy(false);
+
+    if (error) {
+      console.error(error);
+      setMessage('לא הצלחנו ליצור את השעון');
+      return;
+    }
+
+    setMessage('✅ השעון נוצר בהצלחה');
+    setTargetUser('');
+    setWakeTime('');
+    setReason('');
+  }
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-xl font-bold text-ink">
+          ⏰ Family Wake
+        </h2>
+
+        <p className="text-sm text-ink-soft mt-1">
+          הגדר שעון מעורר לבן משפחה
+        </p>
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium mb-2">
+          את מי להעיר?
+        </label>
+
+        <select
+          value={targetUser}
+          onChange={(e) => setTargetUser(e.target.value)}
+          className="form-input w-full"
+        >
+          <option value="">בחרו בן משפחה</option>
+
+          {members.map((member) => (
+            <option key={member.user_id} value={member.user_id}>
+              {member.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium mb-2">
+          מתי?
+        </label>
+
+        <input
+          type="datetime-local"
+          value={wakeTime}
+          onChange={(e) => setWakeTime(e.target.value)}
+          className="form-input w-full"
+        />
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium mb-2">
+          למה לקום?
+        </label>
+
+        <input
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="לדוגמה: תור לרופא ב־11:00 🩺"
+          className="form-input w-full"
+        />
+      </div>
+
+      <button
+        onClick={createWakeAlarm}
+        disabled={busy}
+        className="w-full h-12 rounded-xl bg-coral text-white font-semibold"
+      >
+        {busy ? 'יוצר...' : '⏰ צור שעון'}
+      </button>
+
+      {message && (
+        <div className="rounded-xl bg-cream p-3 text-center text-sm">
+          {message}
+        </div>
+      )}
+    </div>
+  );
+}
